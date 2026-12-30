@@ -298,9 +298,37 @@ def _add_filter(data):
 
     clipeffectseditor.scroll_to_bottom()
 
-def _build_zoom_rect_expression(clip, start_scale, end_scale, position, duration_frames=None):
+def _compute_anim_frame_range(clip, position, duration_frames=None):
     clip_len = clip.clip_length()
     if clip_len <= 1:
+        return None
+
+    if position == "entire":
+        return (clip.clip_in, clip.clip_out)
+
+    if duration_frames == None:
+        duration_frames = max(1, int(round(utils.fps())))
+    length = min(duration_frames, clip_len - 1)
+
+    if position == "start":
+        return (clip.clip_in, clip.clip_in + length)
+    else: # end
+        return (clip.clip_out - length, clip.clip_out)
+
+def _format_rect_kf(frame, eq_str, rect):
+    return str(frame) + eq_str + str(rect[0]) + " " + str(rect[1]) + " " + str(rect[2]) + " " + str(rect[3]) + " 1"
+
+def _build_rect_anim_expression(fr1, fr2, start_rect, end_rect):
+    parts = []
+    if fr1 > 0:
+        parts.append(_format_rect_kf(0, appconsts.KEYFRAME_LINEAR_EQUALS_STR, start_rect))
+    parts.append(_format_rect_kf(fr1, appconsts.KEYFRAME_SMOOTH_EQUALS_STR, start_rect))
+    parts.append(_format_rect_kf(fr2, appconsts.KEYFRAME_LINEAR_EQUALS_STR, end_rect))
+    return ";".join(parts)
+
+def _build_zoom_rect_expression(clip, start_scale, end_scale, position, duration_frames=None):
+    frame_range = _compute_anim_frame_range(clip, position, duration_frames)
+    if frame_range == None:
         return None
 
     w = current_sequence().profile.width()
@@ -313,36 +341,23 @@ def _build_zoom_rect_expression(clip, start_scale, end_scale, position, duration
         sy = int(round((h - sh) / 2.0))
         return (sx, sy, sw, sh)
 
-    start_rect = _centered_rect(start_scale)
-    end_rect = _centered_rect(end_scale)
+    fr1, fr2 = frame_range
+    return _build_rect_anim_expression(fr1, fr2, _centered_rect(start_scale), _centered_rect(end_scale))
 
-    if duration_frames == None:
-        duration_frames = max(1, int(round(utils.fps())))
-    length = min(duration_frames, clip_len - 1)
+def _build_slide_rect_expression(clip, start_offset, end_offset, position, duration_frames=None):
+    frame_range = _compute_anim_frame_range(clip, position, duration_frames)
+    if frame_range == None:
+        return None
 
-    if position == "start":
-        fr1 = clip.clip_in
-        fr2 = clip.clip_in + length
-    else: # end
-        fr1 = clip.clip_out - length
-        fr2 = clip.clip_out
+    w = current_sequence().profile.width()
+    h = current_sequence().profile.height()
+    start_rect = (int(start_offset[0] * w), int(start_offset[1] * h), w, h)
+    end_rect = (int(end_offset[0] * w), int(end_offset[1] * h), w, h)
 
-    def _fmt_kf(frame, eq_str, rect):
-        return str(frame) + eq_str + str(rect[0]) + " " + str(rect[1]) + " " + str(rect[2]) + " " + str(rect[3]) + " 1"
+    fr1, fr2 = frame_range
+    return _build_rect_anim_expression(fr1, fr2, start_rect, end_rect)
 
-    parts = []
-    if fr1 > 0:
-        parts.append(_fmt_kf(0, appconsts.KEYFRAME_LINEAR_EQUALS_STR, start_rect))
-    parts.append(_fmt_kf(fr1, appconsts.KEYFRAME_SMOOTH_EQUALS_STR, start_rect))
-    parts.append(_fmt_kf(fr2, appconsts.KEYFRAME_LINEAR_EQUALS_STR, end_rect))
-    return ";".join(parts)
-
-def _add_animation(data):
-    clip, track, item_id, item_data = data
-    start_scale, end_scale, position = item_data
-    clip, track, x = _popover_clip_data
-
-    rect_expr = _build_zoom_rect_expression(clip, start_scale, end_scale, position)
+def _apply_position_scale_animation(clip, track, x, rect_expr):
     if rect_expr == None:
         return
 
@@ -382,6 +397,22 @@ def _add_animation(data):
         clipeffectseditor.set_filter_item_expanded(len(clip.filters) - 1)
 
     clipeffectseditor.scroll_to_bottom()
+
+def _add_animation(data):
+    clip, track, item_id, item_data = data
+    start_scale, end_scale, position = item_data
+    clip, track, x = _popover_clip_data
+
+    rect_expr = _build_zoom_rect_expression(clip, start_scale, end_scale, position)
+    _apply_position_scale_animation(clip, track, x, rect_expr)
+
+def _add_slide_animation(data):
+    clip, track, item_id, item_data = data
+    start_offset, end_offset, position = item_data
+    clip, track, x = _popover_clip_data
+
+    rect_expr = _build_slide_rect_expression(clip, start_offset, end_offset, position)
+    _apply_position_scale_animation(clip, track, x, rect_expr)
 
 def _add_filter_multi(data):
     clip, track, item_id, item_data = data
@@ -1314,6 +1345,7 @@ POPUP_HANDLERS = {"set_master":syncsplitevent.init_select_master_clip,
                   "add_filter":_add_filter,
                   "add_filter_multi":_add_filter_multi,
                   "add_animation":_add_animation,
+                  "add_slide_animation":_add_slide_animation,
                   "add_compositor":_add_compositor,
                   "clear_sync_rel":syncsplitevent.clear_sync_relation,
                   "multi_clear_sync_rel":syncsplitevent.clear_sync_relation_multi,

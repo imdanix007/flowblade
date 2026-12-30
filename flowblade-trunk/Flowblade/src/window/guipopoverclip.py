@@ -679,21 +679,58 @@ def _fill_animate_menu(animate_menu, clip, callback):
         (_("Zoom Out (115% to 100%)"), "zoomout_115_100", 1.15, 1.0),
         (_("Zoom Out (150% to 100%)"), "zoomout_150_100", 1.5, 1.0),
     ]
+    slide_categories = [
+        (_("Center to Edge"), [
+            (_("Center to Top"), "center_to_top", (0, 0), (0, -1)),
+            (_("Center to Left"), "center_to_left", (0, 0), (-1, 0)),
+            (_("Center to Right"), "center_to_right", (0, 0), (1, 0)),
+            (_("Center to Bottom"), "center_to_bottom", (0, 0), (0, 1)),
+        ]),
+        (_("Edge to Center"), [
+            (_("Top to Center"), "top_to_center", (0, -1), (0, 0)),
+            (_("Left to Center"), "left_to_center", (-1, 0), (0, 0)),
+            (_("Bottom to Center"), "bottom_to_center", (0, 1), (0, 0)),
+            (_("Right to Center"), "right_to_center", (1, 0), (0, 0)),
+        ]),
+        (_("Edge to Edge"), [
+            (_("Left to Right"), "left_to_right", (-1, 0), (1, 0)),
+            (_("Right to Left"), "right_to_left", (1, 0), (-1, 0)),
+            (_("Top to Bottom"), "top_to_bottom", (0, -1), (0, 1)),
+            (_("Bottom to Top"), "bottom_to_top", (0, 1), (0, -1)),
+        ]),
+    ]
 
-    for position, label in (("start", _("Beginning")), ("end", _("End"))):
-        pos_menu = Gio.Menu.new()
+    scopes = (
+        ("start", _("Beginning"), _("Start")),
+        ("end", _("End"), _("End")),
+        ("entire", _("Entire Clip"), _("Entire")),
+    )
 
+    # GTK3 GtkPopoverMenu keys GtkStack children by submenu label, so each
+    # nested submenu needs a unique label across scopes to avoid collisions.
+    for position, scope_label, scope_tag in scopes:
+        scope_menu = Gio.Menu.new()
+
+        zoom_menu = Gio.Menu.new()
         zoom_in_section = Gio.Menu.new()
         for item_label, action_suffix, start_scale, end_scale in zoom_in_presets:
             add_menu_action(zoom_in_section, item_label, "clipmenu.animate." + position + "." + action_suffix, ("add_animation", (start_scale, end_scale, position)), callback, active)
-        pos_menu.append_section(None, zoom_in_section)
+        zoom_menu.append_section(None, zoom_in_section)
 
         zoom_out_section = Gio.Menu.new()
         for item_label, action_suffix, start_scale, end_scale in zoom_out_presets:
             add_menu_action(zoom_out_section, item_label, "clipmenu.animate." + position + "." + action_suffix, ("add_animation", (start_scale, end_scale, position)), callback, active)
-        pos_menu.append_section(None, zoom_out_section)
+        zoom_menu.append_section(None, zoom_out_section)
 
-        animate_menu.append_submenu(label, pos_menu)
+        scope_menu.append_submenu(_("Zoom") + " (" + scope_tag + ")", zoom_menu)
+
+        for cat_label, presets in slide_categories:
+            cat_menu = Gio.Menu.new()
+            for item_label, action_suffix, start_offset, end_offset in presets:
+                add_menu_action(cat_menu, item_label, "clipmenu.animate." + position + "." + action_suffix, ("add_slide_animation", (start_offset, end_offset, position)), callback, active)
+            scope_menu.append_submenu(cat_label + " (" + scope_tag + ")", cat_menu)
+
+        animate_menu.append_submenu(scope_label, scope_menu)
 
 def _fill_filters_menus(sub_menu, callback, item_id, action_id):
     j = 0
