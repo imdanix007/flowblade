@@ -55,6 +55,7 @@ _compositor_section = None
 _title_section = None
 _generator_sub_menu = None
 _generator_section = None
+_animate_submenu = None
 
 _audio_clip_popover = None
 _audio_clip_menu = None
@@ -140,7 +141,8 @@ def clip_popover_menu_show(widget, clip, track, x, y, callback):
 
     global _clip_popover, _clip_menu, _clip_monitor_section, _audio_submenu, _markers_submenu, \
     _markers_submenu_static_items, _reload_section, _edit_actions_menu, \
-    _tools_submenu, _title_section, _compositor_section, _generator_section, _generator_sub_menu
+    _tools_submenu, _title_section, _compositor_section, _generator_section, _generator_sub_menu, \
+    _animate_submenu
 
     if _clip_menu == None:
         _clip_menu = guipopover.menu_clear_or_create(_clip_menu)
@@ -198,6 +200,9 @@ def clip_popover_menu_show(widget, clip, track, x, y, callback):
         add_filter_menu = Gio.Menu.new()
         _fill_filters_menus(add_filter_menu, callback, "add_filter", "clipmenu.addfilter.")
         filters_section.append_submenu(_("Add Filter"), add_filter_menu)
+        _animate_submenu = Gio.Menu.new()
+        _fill_animate_menu(_animate_submenu, clip, callback)
+        filters_section.append_submenu(_("Animate"), _animate_submenu)
         add_menu_action(filters_section, _("Clear Filters"), "clipmenu.clearfilters",  ("clear_filters", None), callback, True, None, "clear_filters")
         _clip_menu.append_section(None, filters_section)
 
@@ -248,6 +253,9 @@ def clip_popover_menu_show(widget, clip, track, x, y, callback):
 
         guipopover.menu_clear_or_create(_generator_section)
         _fill_generator_section(_generator_section, clip, callback)
+
+        guipopover.menu_clear_or_create(_animate_submenu)
+        _fill_animate_menu(_animate_submenu, clip, callback)
         
     rect = guipopover.create_rect(x, y)
     _clip_popover = guipopover.new_mouse_popover(widget, _clip_menu, rect, Gtk.PositionType.TOP)
@@ -650,6 +658,43 @@ def _fill_select_menu(select_menu, callback, is_audio_select=False):
     add_menu_action(mark_section, _("Mark Clip Range"), pre_id + "clipmenu.markcliprange",  ("mark_clip_range", None), callback)
     select_menu.append_section(None, mark_section)
 
+def _fill_animate_menu(animate_menu, clip, callback):
+    try:
+        mltfilters.get_filter_for_name("Position Scale")
+        has_filter = True
+    except KeyError:
+        has_filter = False
+
+    active = has_filter and (clip.clip_length() > 1)
+
+    zoom_in_presets = [
+        (_("Zoom In (50% to 100%)"), "zoomin_50_100", 0.5, 1.0),
+        (_("Zoom In (75% to 100%)"), "zoomin_75_100", 0.75, 1.0),
+        (_("Zoom In (100% to 115%)"), "zoomin_100_115", 1.0, 1.15),
+        (_("Zoom In (100% to 150%)"), "zoomin_100_150", 1.0, 1.5),
+    ]
+    zoom_out_presets = [
+        (_("Zoom Out (100% to 50%)"), "zoomout_100_50", 1.0, 0.5),
+        (_("Zoom Out (100% to 75%)"), "zoomout_100_75", 1.0, 0.75),
+        (_("Zoom Out (115% to 100%)"), "zoomout_115_100", 1.15, 1.0),
+        (_("Zoom Out (150% to 100%)"), "zoomout_150_100", 1.5, 1.0),
+    ]
+
+    for position, label in (("start", _("Beginning")), ("end", _("End"))):
+        pos_menu = Gio.Menu.new()
+
+        zoom_in_section = Gio.Menu.new()
+        for item_label, action_suffix, start_scale, end_scale in zoom_in_presets:
+            add_menu_action(zoom_in_section, item_label, "clipmenu.animate." + position + "." + action_suffix, ("add_animation", (start_scale, end_scale, position)), callback, active)
+        pos_menu.append_section(None, zoom_in_section)
+
+        zoom_out_section = Gio.Menu.new()
+        for item_label, action_suffix, start_scale, end_scale in zoom_out_presets:
+            add_menu_action(zoom_out_section, item_label, "clipmenu.animate." + position + "." + action_suffix, ("add_animation", (start_scale, end_scale, position)), callback, active)
+        pos_menu.append_section(None, zoom_out_section)
+
+        animate_menu.append_submenu(label, pos_menu)
+
 def _fill_filters_menus(sub_menu, callback, item_id, action_id):
     j = 0
     for group in mltfilters.groups:
@@ -889,7 +934,7 @@ def kftype_select_popover_menu_show(widget, kf_type, x, y, callback):
     _kf_select_menu.append_section(None, kftype_section)
     """
     
-    text_smooth = ""
+    text_= ""
     text_effect = ""
     if kf_type == appconsts.KEYFRAME_LINEAR:
         active_index = 0
@@ -899,7 +944,7 @@ def kftype_select_popover_menu_show(widget, kf_type, x, y, callback):
         active_index = 2
     elif kf_type in animatedvalue.SMOOTH_EXTENDED_KEYFRAME_TYPES:
         active_index = 3
-        text_smooth = animatedvalue.TYPE_TO_NAME[kf_type] +  " - "
+        text_= animatedvalue.TYPE_TO_NAME[kf_type] +  " - "
     else:
         active_index = 4
         text_effect = animatedvalue.TYPE_TO_NAME[kf_type] +  " - "
@@ -907,7 +952,7 @@ def kftype_select_popover_menu_show(widget, kf_type, x, y, callback):
     items_data = [( _("Linear"), str(appconsts.KEYFRAME_LINEAR)), 
                   ( _("Smooth"), str(appconsts.KEYFRAME_SMOOTH)), 
                   ( _("Discrete"), str(appconsts.KEYFRAME_DISCRETE)), 
-                  ( text_smooth + _("Smooth Extended") + "...", "smoothkfs"),
+                  ( text_+ _("Extended") + "...", "smoothkfs"),
                   ( text_effect + _("Effect") + "...", "effectkfs")]
                   
     kftype_section = Gio.Menu.new()   

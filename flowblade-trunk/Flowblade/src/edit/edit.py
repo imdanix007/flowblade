@@ -40,6 +40,7 @@ from editorstate import PROJECT
 import mltfilters
 import movemodes
 import mediaplugin
+import propertyparse
 import resync
 import trackaction
 import trimmodes
@@ -1972,12 +1973,16 @@ def _add_filter_undo(self):
     self.filter_edit_done_func(self.clip, len(self.clip.filters) - 1) # updates effect stack gui
 
 def _add_filter_redo(self):
-    try: # is redo, fails for first
+    if hasattr(self, "filter_object"): # is redo
         self.clip.attach(self.filter_object.mlt_filter)
         self.clip.filters.append(self.filter_object)
-    except: # First do
+    else: # First do
         self.filter_object = current_sequence().create_filter(self.filter_info)
         self.filter_object.replace_values(self.clip)
+        if hasattr(self, "property_overrides") and self.property_overrides != None:
+            for prop_name, prop_value in self.property_overrides.items():
+                propertyparse.set_property_value(self.filter_object.properties, prop_name, prop_value)
+            self.filter_object.update_mlt_filter_properties_all()
         self.clip.attach(self.filter_object.mlt_filter)
         self.clip.filters.append(self.filter_object)
         

@@ -52,6 +52,7 @@ from editorstate import PLAYER
 from editorstate import current_proxy_media_paths
 import kftoolmode
 import mediaplugin
+import mltfilters
 import mlttransitions
 import modesetting
 import movemodes
@@ -280,6 +281,91 @@ def _add_filter(data):
         expanded_panels = None
 
     action = clipeffectseditor.get_filter_add_action(filter_info, clip)
+    clipeffectseditor.set_stack_update_blocked() # We update stack on set_clip below
+    action.do_edit()
+    clipeffectseditor.set_stack_update_unblocked()
+
+    # (re)open clip in editor
+    frame = tlinewidgets.get_frame(x)
+    index = track.get_clip_index_at(frame)
+    clipeffectseditor.set_clip(clip, track, index)
+
+    if expanded_panels != None:
+        expanded_panels.append(True)
+        clipeffectseditor.get_stack().set_expanded(expanded_panels)
+    else:
+        clipeffectseditor.set_filter_item_expanded(len(clip.filters) - 1)
+
+    clipeffectseditor.scroll_to_bottom()
+
+def _build_zoom_rect_expression(clip, start_scale, end_scale, position, duration_frames=None):
+    clip_len = clip.clip_length()
+    if clip_len <= 1:
+        return None
+
+    w = current_sequence().profile.width()
+    h = current_sequence().profile.height()
+
+    def _centered_rect(scale):
+        sw = int(round(w * scale))
+        sh = int(round(h * scale))
+        sx = int(round((w - sw) / 2.0))
+        sy = int(round((h - sh) / 2.0))
+        return (sx, sy, sw, sh)
+
+    start_rect = _centered_rect(start_scale)
+    end_rect = _centered_rect(end_scale)
+
+    if duration_frames == None:
+        duration_frames = max(1, int(round(utils.fps())))
+    length = min(duration_frames, clip_len - 1)
+
+    if position == "start":
+        fr1 = clip.clip_in
+        fr2 = clip.clip_in + length
+    else: # end
+        fr1 = clip.clip_out - length
+        fr2 = clip.clip_out
+
+    def _fmt_kf(frame, eq_str, rect):
+        return str(frame) + eq_str + str(rect[0]) + " " + str(rect[1]) + " " + str(rect[2]) + " " + str(rect[3]) + " 1"
+
+    parts = []
+    if fr1 > 0:
+        parts.append(_fmt_kf(0, appconsts.KEYFRAME_LINEAR_EQUALS_STR, start_rect))
+    parts.append(_fmt_kf(fr1, appconsts.KEYFRAME_SMOOTH_EQUALS_STR, start_rect))
+    parts.append(_fmt_kf(fr2, appconsts.KEYFRAME_LINEAR_EQUALS_STR, end_rect))
+    return ";".join(parts)
+
+def _add_animation(data):
+    clip, track, item_id, item_data = data
+    start_scale, end_scale, position = item_data
+    clip, track, x = _popover_clip_data
+
+    rect_expr = _build_zoom_rect_expression(clip, start_scale, end_scale, position)
+    if rect_expr == None:
+        return
+
+    try:
+        filter_info = mltfilters.get_filter_for_name("Position Scale")
+    except KeyError:
+        return
+
+    if clipeffectseditor.get_stack() != None and clip == clipeffectseditor.get_stack().clip:
+        expanded_panels = clipeffectseditor.get_stack().get_expanded()
+    else:
+        expanded_panels = None
+
+    action_data = {
+        "clip": clip,
+        "filter_info": filter_info,
+        "filter_edit_done_func": clipeffectseditor.filter_edit_done_stack_update,
+        "property_overrides": {
+            "transition.rect": rect_expr,
+            "transition.distort": "0",
+        },
+    }
+    action = edit.add_filter_action(action_data)
     clipeffectseditor.set_stack_update_blocked() # We update stack on set_clip below
     action.do_edit()
     clipeffectseditor.set_stack_update_unblocked()
@@ -1227,6 +1313,7 @@ POPUP_HANDLERS = {"set_master":syncsplitevent.init_select_master_clip,
                   "multi_resync":syncsplitevent.resync_multi,
                   "add_filter":_add_filter,
                   "add_filter_multi":_add_filter_multi,
+                  "add_animation":_add_animation,
                   "add_compositor":_add_compositor,
                   "clear_sync_rel":syncsplitevent.clear_sync_relation,
                   "multi_clear_sync_rel":syncsplitevent.clear_sync_relation_multi,
