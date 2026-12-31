@@ -1988,6 +1988,31 @@ def _add_filter_redo(self):
         
     self.filter_edit_done_func(self.clip, len(self.clip.filters) - 1) # updates effect stack gui
 
+#------------------- UPDATE FILTER PROPERTIES
+# "clip","filter_object","new_properties","filter_edit_done_func"
+# Updates selected properties on an existing FilterObject with undo/redo.
+def update_filter_properties_action(data):
+    action = EditAction(_update_filter_properties_undo, _update_filter_properties_redo, data)
+    return action
+
+def _update_filter_properties_undo(self):
+    for prop_name, prop_value in self.old_properties.items():
+        propertyparse.set_property_value(self.filter_object.properties, prop_name, prop_value)
+    self.filter_object.update_mlt_filter_properties_all()
+    index = self.clip.filters.index(self.filter_object)
+    self.filter_edit_done_func(self.clip, index)
+
+def _update_filter_properties_redo(self):
+    if not hasattr(self, "old_properties"): # First do
+        self.old_properties = {}
+        for prop_name in self.new_properties:
+            self.old_properties[prop_name] = propertyparse.get_property_value(self.filter_object.properties, prop_name)
+    for prop_name, prop_value in self.new_properties.items():
+        propertyparse.set_property_value(self.filter_object.properties, prop_name, prop_value)
+    self.filter_object.update_mlt_filter_properties_all()
+    index = self.clip.filters.index(self.filter_object)
+    self.filter_edit_done_func(self.clip, index)
+
 #------------------- ADD FILTER MULTI
 # "clips","filter_info","filter_edit_done_func"
 # Adds filter to clip.

@@ -33,6 +33,7 @@ import os
 import time
 import hashlib
 
+import animatedvalue
 import audiosync
 import audiowaveformrenderer
 import appconsts
@@ -57,6 +58,7 @@ import mlttransitions
 import modesetting
 import movemodes
 import projectaction
+import propertyparse
 import render
 import renderconsumer
 import singletracktransition
@@ -326,11 +328,49 @@ def _build_rect_anim_expression(fr1, fr2, start_rect, end_rect):
     parts.append(_format_rect_kf(fr2, appconsts.KEYFRAME_LINEAR_EQUALS_STR, end_rect))
     return ";".join(parts)
 
-def _build_zoom_rect_expression(clip, start_scale, end_scale, position, duration_frames=None):
-    frame_range = _compute_anim_frame_range(clip, position, duration_frames)
-    if frame_range == None:
-        return None
+def _get_existing_position_scale_filter(clip):
+    for f in reversed(clip.filters):
+        if isinstance(f, mltfilters.FilterObject) and f.info.name == "Position Scale":
+            return f
+    return None
 
+def _merge_rect_anim_expression(existing_expr, clip, fr1, fr2, start_rect, end_rect):
+    new_kfs = [
+        (fr1, start_rect, appconsts.KEYFRAME_SMOOTH),
+        (fr2, end_rect, appconsts.KEYFRAME_LINEAR),
+    ]
+
+    kept = []
+    if existing_expr != None and existing_expr.strip() != "":
+        try:
+            parsed = propertyparse.rect_keyframes_value_string_to_geom_kf_array(existing_expr, lambda v: v)
+        except (ValueError, IndexError, TypeError):
+            parsed = []
+
+        # Ignore an unedited default Position Scale filter ("0=0 0 W H 1")
+        if not (len(parsed) == 1 and parsed[0][0] == 0):
+            for frame, rect, opacity, kf_type in parsed:
+                # Replace keyframes inside the new animation range
+                if fr1 <= frame <= fr2:
+                    continue
+                # Drop synthetic frame-0 hold anchor on trimmed/image clips (rebuilt below)
+                if frame == 0 and clip.clip_in > 0:
+                    continue
+                int_rect = (int(round(rect[0])), int(round(rect[1])), int(round(rect[2])), int(round(rect[3])))
+                kept.append((frame, int_rect, kf_type))
+
+    merged = sorted(kept + new_kfs, key=lambda kf: kf[0])
+
+    # Prepend a frame-0 hold anchor when the earliest keyframe starts after frame 0
+    if merged[0][0] > 0:
+        merged.insert(0, (0, merged[0][1], appconsts.KEYFRAME_LINEAR))
+
+    return ";".join(
+        _format_rect_kf(frame, animatedvalue.TYPE_TO_EQ_STRING[kf_type], rect)
+        for frame, rect, kf_type in merged
+    )
+
+def _compute_zoom_rects(start_scale, end_scale):
     w = current_sequence().profile.width()
     h = current_sequence().profile.height()
 
@@ -341,26 +381,32 @@ def _build_zoom_rect_expression(clip, start_scale, end_scale, position, duration
         sy = int(round((h - sh) / 2.0))
         return (sx, sy, sw, sh)
 
+    return (_centered_rect(start_scale), _centered_rect(end_scale))
+
+def _compute_slide_rects(start_offset, end_offset):
+    w = current_sequence().profile.width()
+    h = current_sequence().profile.height()
+    start_rect = (int(start_offset[0] * w), int(start_offset[1] * h), w, h)
+    end_rect = (int(end_offset[0] * w), int(end_offset[1] * h), w, h)
+    return (start_rect, end_rect)
+
+def _build_zoom_rect_expression(clip, start_scale, end_scale, position, duration_frames=None):
+    frame_range = _compute_anim_frame_range(clip, position, duration_frames)
+    if frame_range == None:
+        return None
+    start_rect, end_rect = _compute_zoom_rects(start_scale, end_scale)
     fr1, fr2 = frame_range
-    return _build_rect_anim_expression(fr1, fr2, _centered_rect(start_scale), _centered_rect(end_scale))
+    return _build_rect_anim_expression(fr1, fr2, start_rect, end_rect)
 
 def _build_slide_rect_expression(clip, start_offset, end_offset, position, duration_frames=None):
     frame_range = _compute_anim_frame_range(clip, position, duration_frames)
     if frame_range == None:
         return None
-
-    w = current_sequence().profile.width()
-    h = current_sequence().profile.height()
-    start_rect = (int(start_offset[0] * w), int(start_offset[1] * h), w, h)
-    end_rect = (int(end_offset[0] * w), int(end_offset[1] * h), w, h)
-
+    start_rect, end_rect = _compute_slide_rects(start_offset, end_offset)
     fr1, fr2 = frame_range
     return _build_rect_anim_expression(fr1, fr2, start_rect, end_rect)
 
-def _apply_position_scale_animation(clip, track, x, rect_expr):
-    if rect_expr == None:
-        return
-
+def _apply_position_scale_animation(clip, track, x, fr1, fr2, start_rect, end_rect):
     try:
         filter_info = mltfilters.get_filter_for_name("Position Scale")
     except KeyError:
@@ -371,16 +417,35 @@ def _apply_position_scale_animation(clip, track, x, rect_expr):
     else:
         expanded_panels = None
 
-    action_data = {
-        "clip": clip,
-        "filter_info": filter_info,
-        "filter_edit_done_func": clipeffectseditor.filter_edit_done_stack_update,
-        "property_overrides": {
-            "transition.rect": rect_expr,
-            "transition.distort": "0",
-        },
-    }
-    action = edit.add_filter_action(action_data)
+    existing_filter = _get_existing_position_scale_filter(clip)
+    if existing_filter != None:
+        existing_expr = propertyparse.get_property_value(existing_filter.properties, "transition.rect")
+        rect_expr = _merge_rect_anim_expression(existing_expr, clip, fr1, fr2, start_rect, end_rect)
+        action_data = {
+            "clip": clip,
+            "filter_object": existing_filter,
+            "new_properties": {
+                "transition.rect": rect_expr,
+                "transition.distort": "0",
+            },
+            "filter_edit_done_func": clipeffectseditor.filter_edit_done_stack_update,
+        }
+        action = edit.update_filter_properties_action(action_data)
+        target_filter_index = clip.filters.index(existing_filter)
+    else:
+        rect_expr = _build_rect_anim_expression(fr1, fr2, start_rect, end_rect)
+        action_data = {
+            "clip": clip,
+            "filter_info": filter_info,
+            "filter_edit_done_func": clipeffectseditor.filter_edit_done_stack_update,
+            "property_overrides": {
+                "transition.rect": rect_expr,
+                "transition.distort": "0",
+            },
+        }
+        action = edit.add_filter_action(action_data)
+        target_filter_index = len(clip.filters)
+
     clipeffectseditor.set_stack_update_blocked() # We update stack on set_clip below
     action.do_edit()
     clipeffectseditor.set_stack_update_unblocked()
@@ -391,28 +456,41 @@ def _apply_position_scale_animation(clip, track, x, rect_expr):
     clipeffectseditor.set_clip(clip, track, index)
 
     if expanded_panels != None:
-        expanded_panels.append(True)
+        if existing_filter != None:
+            if target_filter_index < len(expanded_panels):
+                expanded_panels[target_filter_index] = True
+        else:
+            expanded_panels.append(True)
         clipeffectseditor.get_stack().set_expanded(expanded_panels)
     else:
-        clipeffectseditor.set_filter_item_expanded(len(clip.filters) - 1)
+        clipeffectseditor.set_filter_item_expanded(target_filter_index)
 
-    clipeffectseditor.scroll_to_bottom()
+    if existing_filter == None:
+        clipeffectseditor.scroll_to_bottom()
 
 def _add_animation(data):
     clip, track, item_id, item_data = data
     start_scale, end_scale, position = item_data
     clip, track, x = _popover_clip_data
 
-    rect_expr = _build_zoom_rect_expression(clip, start_scale, end_scale, position)
-    _apply_position_scale_animation(clip, track, x, rect_expr)
+    frame_range = _compute_anim_frame_range(clip, position)
+    if frame_range == None:
+        return
+    fr1, fr2 = frame_range
+    start_rect, end_rect = _compute_zoom_rects(start_scale, end_scale)
+    _apply_position_scale_animation(clip, track, x, fr1, fr2, start_rect, end_rect)
 
 def _add_slide_animation(data):
     clip, track, item_id, item_data = data
     start_offset, end_offset, position = item_data
     clip, track, x = _popover_clip_data
 
-    rect_expr = _build_slide_rect_expression(clip, start_offset, end_offset, position)
-    _apply_position_scale_animation(clip, track, x, rect_expr)
+    frame_range = _compute_anim_frame_range(clip, position)
+    if frame_range == None:
+        return
+    fr1, fr2 = frame_range
+    start_rect, end_rect = _compute_slide_rects(start_offset, end_offset)
+    _apply_position_scale_animation(clip, track, x, fr1, fr2, start_rect, end_rect)
 
 def _add_filter_multi(data):
     clip, track, item_id, item_data = data
