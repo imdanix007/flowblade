@@ -6,6 +6,14 @@
 		{ "folder":"transitions_2", "scriptfile":"hex_overlay.py", "name":"Hex Overlay", "category":"Cover Transitions", "defaultrender":"alphaclip"},
 		{ "folder":"text_1", "scriptfile":"multiline_animation.py", "name":"Multiline Animation", "category":"Animated Texts", "defaultrender":"alphaclip"},
 		{ "folder":"text_2", "scriptfile":"typewriter.py", "name":"Typewriter", "category":"Animated Texts", "defaultrender":"alphaclip"},
-		{ "folder":"text_3", "scriptfile":"credit_scroll.py", "name":"Credit Scroll", "category":"Animated Texts", "defaultrender":"alphaclip"}
+		{ "folder":"text_3", "scriptfile":"credit_scroll.py", "name":"Credit Scroll", "category":"Animated Texts", "defaultrender":"alphaclip"},
+		{ "folder":"text_4", "scriptfile":"lower_third_bar.py", "name":"Lower Third Bar", "category":"Animated Texts", "defaultrender":"alphaclip"},
+		{ "folder":"text_5", "scriptfile":"lower_third_split.py", "name":"Lower Third Split Line", "category":"Animated Texts", "defaultrender":"alphaclip"},
+		{ "folder":"text_6", "scriptfile":"pop_title.py", "name":"Pop Title", "category":"Animated Texts", "defaultrender":"alphaclip"},
+		{ "folder":"text_7", "scriptfile":"tracking_title.py", "name":"Cinematic Tracking Title", "category":"Animated Texts", "defaultrender":"alphaclip"},
+		{ "folder":"text_8", "scriptfile":"mask_wipe_title.py", "name":"Mask Wipe Title", "category":"Animated Texts", "defaultrender":"alphaclip"},
+		{ "folder":"text_9", "scriptfile":"word_stagger.py", "name":"Word Stagger Rise", "category":"Animated Texts", "defaultrender":"alphaclip"},
+		{ "folder":"text_10", "scriptfile":"glitch_title.py", "name":"Glitch Title", "category":"Animated Texts", "defaultrender":"alphaclip"},
+		{ "folder":"text_11", "scriptfile":"callout_pill.py", "name":"Callout Pill", "category":"Animated Texts", "defaultrender":"alphaclip"}
 	 ]
 }

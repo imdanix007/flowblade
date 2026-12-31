@@ -42,7 +42,11 @@ flowblade_package_data = ['res/filters/*.xml','res/filters/wipes/*','res/filters
                           'res/mediaplugins/animations_2/*', 'res/mediaplugins/text_1/*',
                           'res/mediaplugins/text_2/*', 'res/mediaplugins/transitions_1/*',
                           'res/mediaplugins/transitions_2/*','res/gpu-test/*','res/scripttool/*',
-                          'res/usbhid/*','res/mediaplugins/text_3/*']
+                          'res/usbhid/*','res/mediaplugins/text_3/*',
+                          'res/mediaplugins/text_4/*','res/mediaplugins/text_5/*',
+                          'res/mediaplugins/text_6/*','res/mediaplugins/text_7/*',
+                          'res/mediaplugins/text_8/*','res/mediaplugins/text_9/*',
+                          'res/mediaplugins/text_10/*','res/mediaplugins/text_11/*']
 
 locale_files = []
 for filepath in glob.glob("Flowblade/locale/*/LC_MESSAGES/*"):
